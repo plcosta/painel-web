@@ -1,151 +1,77 @@
 /**
- * Painel.js
+ * Conexão com o Novo SGA e normalização das chamadas.
  * @author Rogerio Lino <rogeriolino@gmail.com>
  */
-;(function($) {
-    "use strict";
-    var setup = false;
-    var defaults = {
-        url: "",
-        unidade: 0,
-        servicos: [],
-        interval: 3,
-        events: {}
-    };
-    $.painel = function(opts) {
-        var self = this;
-        if (setup) {
-            // updating options
-            self.options = $.extend(self.options, opts);
-            return self;
+const Painel = (() => {
+    function endpoint(config, route) {
+        const url = new URL(config.url);
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+            throw new Error('Informe um endereço HTTP ou HTTPS válido.');
         }
-        setup = true;
-
-        self.options = $.extend(defaults, opts);
-        self.intervalId = 0;
-        self.started = false;
-
-        self.unidades = function(url) {
-            self.options.url = url;
-            loadUnidades(self);
-        };
-
-        self.servicos = function(unidade) {
-            self.options.unidade = unidade;
-            loadServicos(self);
-        };
-
-        self.start = function() {
-            if (!self.started) {
-                self.started = true;
-                setInterval(function() {
-                    if (self.started) {
-                        loadSenhas(self);
-                    }
-                }, self.options.interval * 1000);
-                loadSenhas(this);
+        url.hash = '';
+        url.search = '';
+        const path = url.pathname.replace(/\/+$/, '');
+        if (config.mode === 'public') {
+            if (!/\/painel\/[^/]+(?:\/data)?$/.test(path)) {
+                throw new Error('Informe o link público do painel, com /painel/ID.');
             }
-        };
-
-        self.pause = function() {
-            self.started = false;
-        };
-
-        self.format = function(senha) {
-            var numero = senha.numero + "";
-            var length = parseInt(senha.length || 3);
-            while (numero.length < length) {
-                numero = "0" + numero;
-            }
-            return senha.sigla + numero;
-        };
-
-        // init
-        if (self.options.url) {
-            loadUnidades(this);
-            if (self.options.unidade > 0) {
-                loadServicos(self);
-                if (self.options.servicos.length > 0) {
-                    self.start();
-                }
+            url.pathname = path.endsWith('/data') ? path : path + '/data';
+        } else {
+            url.pathname = path + '/api/' + route;
+            if (route.startsWith('painel/')) {
+                url.searchParams.set('servicos', config.services.join(','));
             }
         }
-        
-        self.on = function(eventName, fn) {
-            if (typeof(fn) === 'function') {
-                self.options.events[eventName] = fn;
-            }
-            return self;
-        };
-        
-        self.trigger = function(eventName, params) {
-            var fn = self.options.events[eventName];
-            if (typeof(fn) === 'function') {
-                fn.apply(self, params);
-            }
-        };
+        return url;
+    }
 
-        return self;
-    };
-    
-    /**
-     * Carrega as unidades disponiveis
-     * 
-     * @param object painel
-     */
-    var loadUnidades = function(painel) {
-        var url = painel.options.url;
-        apiRequest(url + '/api/unidades', {
-            complete: function(unidades) {
-                painel.trigger('unidades', [unidades]);
-            }
+    async function request(config, route) {
+        const response = await fetch(endpoint(config, route), {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(10000)
         });
-    };
-    
-    /**
-     * Carrega os servicos disponiveis para a unidade
-     * 
-     * @param object painel
-     */
-    var loadServicos = function(painel) {
-        var url = painel.options.url;
-        var unidade = painel.options.unidade;
-        apiRequest(url + '/api/servicos/' + unidade, {
-            complete: function(servicos) {
-                painel.trigger('servicos', [servicos]);
+        if (!response.ok) {
+            throw new Error('O Novo SGA respondeu com HTTP ' + response.status + '.');
+        }
+        const data = await response.json();
+        if (!Array.isArray(data)) {
+            throw new Error('O Novo SGA retornou uma lista inválida.');
+        }
+        return data;
+    }
+
+    function normalize(call) {
+        const sigla = call.siglaSenha ?? call.sigla;
+        const numero = call.numeroSenha ?? call.numero;
+        const servico = typeof call.servico === 'object' ? call.servico?.nome : call.servico;
+        const expectedColors = ['vermelho', 'laranja', 'amarelo', 'verde', 'azul'];
+        const color = servico?.toLowerCase();
+        return {
+            id: Number(call.id),
+            sigla,
+            numero,
+            texto: call.senha ?? sigla + String(numero).padStart(call.length || 3, '0'),
+            local: call.local,
+            numeroLocal: call.numeroLocal,
+            servico: servico ?? '',
+            mensagem: call.mensagem || servico || '',
+            styleClass: call.peso > 0
+                ? (expectedColors.includes(color) ? 'prioridade ' + color : 'prioridade')
+                : 'normal'
+        };
+    }
+
+    return {
+        units: config => request(config, 'unidades'),
+        services: config => request(config, 'servicos/' + encodeURIComponent(config.unit)),
+        async calls(config) {
+            const calls = await request(config, 'painel/' + encodeURIComponent(config.unit));
+            if (calls.some(call => !call || !Number.isSafeInteger(Number(call.id))
+                || (call.siglaSenha ?? call.sigla) == null
+                || (call.numeroSenha ?? call.numero) == null)) {
+                throw new Error('O Novo SGA retornou chamadas inválidas.');
             }
-        });
+            return calls.map(normalize).sort((a, b) => a.id - b.id);
+        }
     };
-    
-    /**
-     * 
-     * @param object painel
-     */
-    var loadSenhas = function(painel) {
-        var url = painel.options.url;
-        var unidade = painel.options.unidade;
-        var servicos = painel.options.servicos;
-        apiRequest(url + '/api/painel/' + unidade, {
-            data: { servicos: servicos.join(',') },
-            complete: function(senhas) {
-                painel.trigger('senhas', [senhas]);
-            }
-        });
-    };
-    
-    var apiRequest = function(url, args) {
-        $.ajax({
-            url: url,
-            dataType: 'json',
-            data: args.data || {},
-            success: function(response) {
-                if (typeof(args.complete) === 'function') {
-                    args.complete(response);
-                }
-            },
-            error: function() {
-            }
-        });
-    };
-    
-})(jQuery);
+})();

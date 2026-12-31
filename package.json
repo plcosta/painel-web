@@ -1,0 +1,13 @@
+{
+  "name": "painel-web",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs"
+  },
+  "dependencies": {
+    "bootstrap": "5.3.9",
+    "jquery": "4.1.0",
+    "vue": "3.5.48"
+  }
+}

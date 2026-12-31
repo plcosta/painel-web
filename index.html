@@ -1,80 +1,80 @@
 <!DOCTYPE html>
-<html ng-app="app">
+<html lang="pt-BR">
     <head>
         <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Painel Web | Novo SGA</title>
-        <link rel="stylesheet" type="text/css" href="css/bootstrap.min.css" />
-        <link rel="stylesheet" type="text/css" href="css/bootstrap-theme.min.css" />
-        <link rel="stylesheet" type="text/css" href="css/style.css" />
-        <!-- HTML5 shim and Respond.js IE8 support of HTML5 elements and media queries -->
-        <!--[if lt IE 9]>
-        <script src="js/html5shiv.js"></script>
-        <script src="js/respond.min.js"></script>
-        <![endif]-->
-        <script type="text/javascript" src="js/angular.min.js"></script>
+        <link rel="stylesheet" href="vendor/bootstrap.min.css" />
+        <link rel="stylesheet" href="css/style.css" />
+        <link id="layout-style" rel="stylesheet" />
     </head>
-    <body ng-controller="PainelCtrl" ng-init="init()">
+    <body>
+    <div id="app" v-cloak>
         <!-- menu retratil -->
         <div id="menu">
             <ul>
                 <li>
-                    <a href="#config" data-toggle="modal">
-                        <span class="glyphicon glyphicon-cog"></span>&nbsp;
+                    <a href="#config" data-bs-toggle="modal">
                         Configuração
                     </a>
                 </li>
                 <li>
-                    <a href="javascript:void(0)" onclick="SGA.PainelWeb.fullscreen()">
-                        <span class="glyphicon glyphicon-fullscreen"></span>&nbsp;
-                        Fullscreen
+                    <a href="#" @click.prevent="fullscreen">
+                        Tela cheia
                     </a>
                 </li>
             </ul>
         </div>
         
-        <link rel="stylesheet" type="text/css" ng-href="layout/{{ layout }}/style.css" />
 
-        <div id="config" class="modal fade">
+        <div id="config" class="modal" tabindex="-1" aria-labelledby="config-title">
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
-                        <h4 class="modal-title">Configuração</h4>
+                        <h4 id="config-title" class="modal-title">Configuração</h4>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
                     </div>
                     <div class="modal-body">
                         <ul class="nav nav-tabs">
-                            <li class="active"><a href="#unidade" data-toggle="tab">Serviços</a></li>
-                            <li><a href="#som" data-toggle="tab">Som</a></li>
+                            <li class="nav-item"><a class="nav-link active" href="#unidade" data-bs-toggle="tab">Conexão</a></li>
+                            <li class="nav-item"><a class="nav-link" href="#som" data-bs-toggle="tab">Som</a></li>
                         </ul>
                         <div class="tab-content">
                             <div id="unidade" class="tab-pane active">
-                                <div class="form-group">
-                                    <label for="url">URL</label>
-                                    <input id="url" type="text" class="form-control" 
-                                           ng-model="url"
-                                           ng-change="changeUrl()">
-                                </div>
-                                <div class="form-group">
-                                    <label for="unidades">Unidades</label>
-                                    <select id="unidades" class="form-control" ng-model="unidade" ng-change="changeUnidade()" ng-options="u.nome for u in unidades">
-                                        <option value="">Selecione</option>
+                                <div class="mb-3">
+                                    <label for="modo">Versão do Novo SGA</label>
+                                    <select id="modo" class="form-select" v-model="draft.mode" @change="changeSource" :disabled="saving">
+                                        <option value="public">2.3 (link público)</option>
+                                        <option value="legacy">1.x</option>
                                     </select>
                                 </div>
-                                <div class="form-group">
-                                    <label>Serviços</label>
-                                    <ul id="servicos">
-                                        <li ng-repeat="servico in servicosUnidade">
-                                            <label>
-                                                <input type="checkbox"
-                                                        ng-checked="indexServico(servico) > -1"
-                                                        ng-click="checkServico(servico)"> {{ servico.nome }}
-                                            </label>
-                                        </li>
-                                    </ul>
+                                <div class="mb-3">
+                                    <label for="url">{{ draft.mode === 'public' ? 'Link público do painel' : 'URL do Novo SGA' }}</label>
+                                    <input id="url" type="url" class="form-control" v-model.trim="draft.url"
+                                           @change="changeSource" :disabled="saving"
+                                           :placeholder="draft.mode === 'public' ? 'https://sga.exemplo/painel/ID' : 'https://sga.exemplo'">
                                 </div>
+                                <template v-if="draft.mode === 'legacy'">
+                                    <div class="mb-3">
+                                        <label for="unidades">Unidade</label>
+                                        <select id="unidades" class="form-select" v-model="draft.unit" @change="changeUnit">
+                                            <option :value="null">Selecione</option>
+                                            <option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.nome }}</option>
+                                        </select>
+                                    </div>
+                                    <fieldset class="mb-3" v-if="services.length">
+                                        <legend class="fs-6">Serviços</legend>
+                                        <ul id="servicos">
+                                            <li v-for="service in services" :key="service.id">
+                                                <label><input type="checkbox" :value="service.id" v-model="draft.services">{{ service.nome }}</label>
+                                            </li>
+                                        </ul>
+                                    </fieldset>
+                                </template>
+                                <p v-if="configError" class="text-danger" role="alert">{{ configError }}</p>
                             </div>
                             <div id="som" class="tab-pane">
-                                <div class="form-group">
+                                <div class="mb-3">
                                     <label for="alert-file">Alerta</label>
                                     <select id="alert-file" class="form-control">
                                         <option value="ekiga-vm.wav">Ekiga</option>
@@ -85,7 +85,7 @@
                                         <option value="infobleep.wav">Info bleep</option>
                                         <option value="quito-mariscal-sucre.wav">Quito mariscal sucre</option>
                                     </select>
-                                    <button class="btn btn-default" onclick="SGA.PainelWeb.Alert.test();">Testar</button>
+                                    <button class="btn btn-secondary" @click="testAlert">Testar</button>
                                 </div>
                                 <fieldset>
                                     <legend>Vocalizar</legend>
@@ -104,7 +104,7 @@
                                             <input id="vocalizar-local" type="checkbox" value="1" class="vocalizar"> Local de atendimento
                                         </label>
                                     </div>
-                                    <div class="form-group">
+                                    <div class="mb-3">
                                         <label for="idioma">Idioma</label>
                                         <select id="idioma" class="vocalizar form-control">
                                             <option value="pt">Português</option>
@@ -113,33 +113,32 @@
                                         </select>
                                     </div>
                                 </fieldset>
-                                <div class="form-group">
-                                    <button class="btn btn-default vocalizar" onclick="SGA.PainelWeb.Speech.test();">Testar</button>
+                                <div class="mb-3">
+                                    <button class="btn btn-secondary vocalizar" @click="testSpeech">Testar</button>
                                     <code>Senha: A001 / Guichê: 1</code>
                                 </div>
                             </div>
                         </div>
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-default" data-dismiss="modal">Fechar</button>
-                        <button id="config-save" type="button" class="btn btn-primary" ng-click="save()">Salvar</button>
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+                        <button id="config-save" type="button" class="btn btn-primary" @click="save" :disabled="saving">Salvar</button>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div id="layout" class="{{ ultima.styleClass }}">
-            <div ng-include="'layout/' + layout + '/index.html'" onload="layoutResources()"></div>
+        <div id="layout" :class="ultima.styleClass">
+            <panel-layout :ultima="ultima" :anteriores="anteriores"></panel-layout>
         </div>
-            
-        <!-- Sounds by http://www.freesound.org -->
+        <p v-if="connectionError" id="connection-error" role="status">{{ connectionError }}</p>
         <audio id="alert"></audio>
+    </div>
 
-        <script type="text/javascript" src="js/jquery.js"></script>
-        <script type="text/javascript" src="js/prefixfree.min.js"></script>
-        <script type="text/javascript" src="js/bootstrap.min.js"></script>
-        <script type="text/javascript" src="js/buzz.js"></script>
-        <script type="text/javascript" src="js/painel.js"></script>
-        <script type="text/javascript" src="js/painel-web.js"></script>
+    <script src="vendor/jquery.min.js"></script>
+    <script src="vendor/bootstrap.bundle.min.js"></script>
+    <script src="vendor/vue.global.prod.js"></script>
+    <script src="js/painel.js"></script>
+    <script src="js/painel-web.js"></script>
     </body>
 </html>
