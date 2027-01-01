@@ -23,3 +23,7 @@ npm run vendor
 ```
 
 Versione também o `package-lock.json` e os arquivos gerados em `vendor/`.
+
+## Repositório principal
+
+O Painel Web deste fork continua na raiz. O diretório [`upstream/`](upstream/) contém o código do [novosga/panel-app](https://github.com/novosga/panel-app), com o histórico original incorporado. Essa versão Vue/Electron tem dependências e instruções próprias no [README do upstream](upstream/README.md).
